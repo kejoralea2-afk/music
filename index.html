@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LEA KILLER MUSIC PLAYER</title>
+    <style>
+        :root { --neon: #00ff00; --bg: #000; }
+        body, html { margin: 0; padding: 0; background: var(--bg); font-family: 'Segoe UI', sans-serif; min-height: 100vh; display: flex; flex-direction: column; align-items: center; color: white; }
+        
+        .datetime { align-self: flex-end; color: var(--neon); font-family: monospace; font-size: 12px; margin: 15px 20px 0 0; text-shadow: 0 0 8px var(--neon); font-weight: bold; }
+
+        .player-card { 
+            position: relative; background: #000; border: 2px solid var(--neon); border-radius: 20px; 
+            width: 330px; margin-top: 20px; text-align: center; box-shadow: 0 0 25px var(--neon); overflow: hidden; 
+        }
+
+        #matrixCanvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; opacity: 0.4; }
+        .content { position: relative; z-index: 5; padding: 25px; background: rgba(0,0,0,0.4); }
+        
+        .p-ring { 
+            width: 130px; height: 130px; border: 3px solid var(--neon); border-radius: 50%; margin: 0 auto 15px; 
+            background: #111 url('https://i.postimg.cc/SKw11RTC/504c8947-77d9-4f9e-8cd0-e5dbe73f03c1.png') center/cover no-repeat; 
+            animation: rotate 5s linear infinite; animation-play-state: paused; box-shadow: 0 0 20px var(--neon); 
+        }
+        @keyframes rotate { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        
+        .brand { font-weight: 900; color: var(--neon); margin-bottom: 5px; font-size: 20px; text-shadow: 0 0 15px var(--neon); letter-spacing: 1px; }
+        .song-title { font-size: 11px; color: #fff; margin-bottom: 20px; height: 20px; overflow: hidden; font-family: monospace; background: rgba(0,255,0,0.1); display: flex; align-items: center; justify-content: center; border: 1px solid rgba(0,255,0,0.3); }
+
+        .btn-main { background: var(--neon); color: black; border: none; padding: 15px; border-radius: 10px; font-weight: 900; cursor: pointer; width: 100%; margin-bottom: 15px; font-size: 14px; box-shadow: 0 0 15px var(--neon); z-index: 10; position: relative; }
+        
+        .controls-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 15px; }
+        .btn-small { background: rgba(0,0,0,0.8); border: 1px solid var(--neon); color: var(--neon); padding: 10px 2px; border-radius: 5px; cursor: pointer; font-weight: bold; font-size: 10px; z-index: 10; position: relative; }
+        .btn-small.active { background: var(--neon); color: black; box-shadow: 0 0 10px var(--neon); }
+
+        .playlist-box { width: 330px; margin-top: 15px; background: #000; border: 1px solid var(--neon); border-radius: 15px; padding: 15px; box-sizing: border-box; position: relative; overflow: hidden; }
+        #playlistView { list-style: none; padding: 0; margin: 0; max-height: 150px; overflow-y: auto; text-align: left; position: relative; z-index: 5; }
+        #playlistView li { padding: 10px; font-size: 11px; border-bottom: 1px solid rgba(0,255,0,0.1); cursor: pointer; color: #ccc; font-family: monospace; }
+        #playlistView li.active { color: var(--neon); font-weight: bold; background: rgba(0,255,0,0.2); border-left: 4px solid var(--neon); }
+
+        .footer-brand { width: 330px; margin: 15px 0; background: var(--neon); color: black; padding: 15px; border-radius: 15px; text-align: center; font-weight: 900; font-size: 16px; box-shadow: 0 0 20px var(--neon); letter-spacing: 2px; }
+    </style>
+</head>
+<body onload="initApp()">
+
+    <div class="datetime" id="timerDisplay">00:00 | 00/00/2026</div>
+
+    <div class="player-card">
+        <canvas id="matrixCanvas"></canvas>
+        <div class="content">
+            <div class="p-ring" id="disc"></div>
+            <div class="brand">LEA KILLER MUSIC PLAYER</div>
+            <div id="songTitle" class="song-title">SILAHKAN INJECT LAGU...</div>
+            <audio id="audioSource"></audio>
+            
+            <button class="btn-main" onclick="document.getElementById('fileLoader').click()">[+] INJECT MULTIPLE MP3</button>
+            <input type="file" id="fileLoader" hidden multiple accept="audio/*" onchange="loadMusicFiles(this)">
+            
+            <div class="controls-grid">
+                <button class="btn-small" onclick="playAudio()">PLAY</button>
+                <button class="btn-small" onclick="pauseAudio()">PAUSE</button>
+                <button class="btn-small" id="mode-repeat" onclick="setPlayMode('repeat')">REPEAT</button>
+                <button class="btn-small" id="mode-shuffle" onclick="setPlayMode('shuffle')">SHUFFLE</button>
+                <button class="btn-small" id="mode-all" onclick="setPlayMode('all')">ALL_FILES</button>
+                <button class="btn-small" onclick="resetList()" style="color:#ff4444; border-color:#ff4444;">RESET</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="playlist-box">
+        <canvas id="playlistMatrix" style="position:absolute; top:0; left:0; width:100%; height:100%; opacity:0.2;"></canvas>
+        <span style="color:var(--neon); font-size:11px; font-weight:900; position:relative; z-index:5;">SYSTEM_PLAYLIST_DATABASE:</span>
+        <ul id="playlistView"></ul>
+    </div>
+
+    <div class="footer-brand">LEA KILLER MUSIC PLAYER</div>
+
+    <script>
+        function startMatrix(canvasId) {
+            const canvas = document.getElementById(canvasId);
+            const ctx = canvas.getContext('2d');
+            canvas.width = canvas.parentElement.offsetWidth;
+            canvas.height = canvas.parentElement.offsetHeight;
+            const letters = "01";
+            const fontSize = 10;
+            const columns = canvas.width / fontSize;
+            const drops = Array(Math.floor(columns)).fill(1);
+            function draw() {
+                ctx.fillStyle = "rgba(0, 0, 0, 0.05)";
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = "#0F0";
+                ctx.font = fontSize + "px monospace";
+                drops.forEach((y, i) => {
+                    const text = letters.charAt(Math.floor(Math.random() * letters.length));
+                    ctx.fillText(text, i * fontSize, y * fontSize);
+                    if (y * fontSize > canvas.height && Math.random() > 0.975) drops[i] = 0;
+                    drops[i]++;
+                });
+            }
+            setInterval(draw, 50);
+        }
+
+        const audio = document.getElementById('audioSource');
+        const disc = document.getElementById('disc');
+        const titleUI = document.getElementById('songTitle');
+        const listUI = document.getElementById('playlistView');
+        let trackList = [];
+        let activeIdx = -1;
+        let currentMode = 'none';
+
+        function initApp() {
+            startMatrix('matrixCanvas');
+            startMatrix('playlistMatrix');
+            setInterval(updateClock, 1000);
+            updateClock();
+        }
+
+        function updateClock() {
+            const d = new Date();
+            const t = d.getHours().toString().padStart(2,'0')+":"+d.getMinutes().toString().padStart(2,'0');
+            const dt = d.getDate().toString().padStart(2,'0')+"/"+(d.getMonth()+1).toString().padStart(2,'0')+"/"+d.getFullYear();
+            document.getElementById('timerDisplay').innerText = `${t} | ${dt}`;
+        }
+
+        function loadMusicFiles(input) {
+            const files = Array.from(input.files);
+            if(files.length > 0) {
+                files.forEach(file => {
+                    trackList.push({ name: file.name, url: URL.createObjectURL(file) });
+                });
+                refreshUI();
+                // Hanya memuat lagu pertama ke player, TIDAK memutar (No Auto-Play)
+                if(activeIdx === -1) {
+                    activeIdx = 0;
+                    audio.src = trackList[0].url;
+                    titleUI.innerText = "STANDBY: " + trackList[0].name;
+                }
+            }
+        }
+
+        function refreshUI() {
+            listUI.innerHTML = '';
+            trackList.forEach((t, i) => {
+                const li = document.createElement('li');
+                li.innerText = `> FILE_ID_${i+1}: ${t.name}`;
+                if(i === activeIdx) li.className = 'active';
+                li.onclick = () => selectTrack(i);
+                listUI.appendChild(li);
+            });
+        }
+
+        // Dipanggil saat klik list (User Gesture)
+        function selectTrack(i) {
+            activeIdx = i;
+            audio.src = trackList[i].url;
+            titleUI.innerText = "EXECUTING: " + trackList[i].name;
+            audio.play(); // Aman karena dipicu klik
+            disc.style.animationPlayState = 'running';
+            refreshUI();
+        }
+
+        // Dipanggil saat klik tombol PLAY (User Gesture)
+        function playAudio() { 
+            if(audio.src) { 
+                audio.play(); 
+                disc.style.animationPlayState = 'running';
+                titleUI.innerText = "PLAYING: " + trackList[activeIdx].name;
+            } else {
+                titleUI.innerText = "INJECT LAGU DULU!";
+            }
+        }
+
+        function pauseAudio() { 
+            audio.pause(); 
+            disc.style.animationPlayState = 'paused'; 
+        }
+
+        function setPlayMode(m) {
+            currentMode = (currentMode === m) ? 'none' : m;
+            document.querySelectorAll('.btn-small').forEach(b => b.classList.remove('active'));
+            if(currentMode !== 'none') document.getElementById('mode-' + m).classList.add('active');
+            audio.loop = (currentMode === 'repeat');
+        }
+
+        audio.onended = () => {
+            if(currentMode === 'all') selectTrack((activeIdx + 1) % trackList.length);
+            else if(currentMode === 'shuffle') selectTrack(Math.floor(Math.random() * trackList.length));
+            else {
+                disc.style.animationPlayState = 'paused';
+                titleUI.innerText = "TRACK_FINISHED";
+            }
+        };
+
+        function resetList() { 
+            trackList = []; activeIdx = -1; audio.src = ''; 
+            titleUI.innerText = 'DATABASE_EMPTY'; refreshUI(); pauseAudio(); 
+        }
+    </script>
+</body>
+</html>
